@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../api/api";
 
-function Navbar() {
+function Navbar({ user: userProp = null }) {
   const navigate = useNavigate();
   const profileRef = useRef(null);
+  const redirectTimerRef = useRef(null);
 
-  const user = JSON.parse(
+  const storedUser = JSON.parse(
     localStorage.getItem("user") || "null"
   );
+  const user = userProp || storedUser;
 
   const [showProfile, setShowProfile] = useState(false);
   const [showPasswordModal, setShowPasswordModal] =
@@ -54,6 +56,9 @@ function Navbar() {
         "mousedown",
         handleClickOutside
       );
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
     };
   }, []);
 
@@ -159,7 +164,7 @@ function Navbar() {
       });
 
       setPasswordSuccess(
-        "Password changed successfully."
+        "Password changed successfully. Redirecting to sign in..."
       );
 
       setPasswordForm({
@@ -171,6 +176,11 @@ function Navbar() {
       setShowCurrentPassword(false);
       setShowNewPassword(false);
       setShowConfirmPassword(false);
+
+      redirectTimerRef.current = setTimeout(() => {
+        setShowPasswordModal(false);
+        logout();
+      }, 1200);
     } catch (error) {
       console.error(error);
 

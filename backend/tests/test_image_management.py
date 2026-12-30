@@ -175,31 +175,29 @@ def test_sort_images(client, auth_token):
         "sort_second.png",
     )
 
-    response = client.get(
+    newest_response = client.get(
         "/api/v1/images",
-        params={
-            "sort_by": "created_at",
-            "sort_order": "desc",
-        },
+        params={"sort": "newest"},
         headers={"Authorization": f"Bearer {auth_token}"},
     )
 
-    assert response.status_code == 200, response.text
+    assert newest_response.status_code == 200, newest_response.text
+    newest_items = newest_response.json()["items"]
+    assert len(newest_items) >= 2
 
-    data = response.json()
+    newest_ids = [item["id"] for item in newest_items]
+    assert newest_ids == sorted(newest_ids, reverse=True)
 
-    assert "items" in data
-    assert len(data["items"]) >= 2
-
-    created_dates = [
-        item["created_at"]
-        for item in data["items"]
-    ]
-
-    assert created_dates == sorted(
-        created_dates,
-        reverse=True,
+    oldest_response = client.get(
+        "/api/v1/images",
+        params={"sort": "oldest"},
+        headers={"Authorization": f"Bearer {auth_token}"},
     )
+
+    assert oldest_response.status_code == 200, oldest_response.text
+    oldest_items = oldest_response.json()["items"]
+    oldest_ids = [item["id"] for item in oldest_items]
+    assert oldest_ids == sorted(oldest_ids)
 
 
 def test_pagination(client, auth_token):

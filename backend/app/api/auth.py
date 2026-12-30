@@ -150,6 +150,7 @@ def register(
     access_token = create_access_token(
         data={
             "sub": str(new_user.id),
+            "tv": new_user.token_version,
         }
     )
 
@@ -220,6 +221,7 @@ def login(
     access_token = create_access_token(
         data={
             "sub": str(user.id),
+            "tv": user.token_version,
         }
     )
 
@@ -271,16 +273,6 @@ def change_password(
         )
 
     # --------------------------------------------------------
-    # Validate new password
-    # --------------------------------------------------------
-
-    if len(password_data.new_password) < 8:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="New password must be at least 8 characters long",
-        )
-
-    # --------------------------------------------------------
     # Prevent same password
     # --------------------------------------------------------
 
@@ -294,12 +286,13 @@ def change_password(
         )
 
     # --------------------------------------------------------
-    # Update password
+    # Update password & revoke existing tokens
     # --------------------------------------------------------
 
     current_user.password_hash = hash_password(
         password_data.new_password,
     )
+    current_user.token_version += 1
 
     try:
         db.commit()

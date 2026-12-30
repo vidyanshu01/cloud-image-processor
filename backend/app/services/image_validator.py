@@ -1,5 +1,6 @@
 from PIL import Image, UnidentifiedImageError
 
+from app.core.config import settings
 from app.core.constants import (
     ALLOWED_IMAGE_TYPES,
     MAX_IMAGE_HEIGHT,
@@ -29,7 +30,7 @@ def validate_file_size(file_size: int) -> None:
         )
 
         raise ValueError(
-            "Image size must not exceed 10MB."
+            f"Image size must not exceed {settings.MAX_FILE_SIZE_MB}MB."
         )
 
     logger.info("File size validation successful")

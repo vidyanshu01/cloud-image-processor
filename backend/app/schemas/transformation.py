@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.core.logging import logger
 
@@ -66,7 +66,20 @@ class TransformationRequest(BaseModel):
 
     mirror: bool = False
 
-    watermark: str | None = None
+    watermark: str | None = Field(
+        default=None,
+        max_length=100,
+    )
+
+    watermark_color: str | None = Field(
+        default=None,
+        pattern=r"^#[0-9A-Fa-f]{6}$",
+    )
+
+    @field_validator("watermark_color")
+    @classmethod
+    def normalize_watermark_color(cls, value: str | None) -> str | None:
+        return value.upper() if value is not None else None
 
     filter: FilterOptions | None = None
 

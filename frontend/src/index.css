@@ -1165,6 +1165,80 @@ a {
   font-weight: 500;
 }
 
+.library-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.library-search {
+  flex: 1 1 240px;
+  min-width: 0;
+  height: 42px;
+  padding: 0 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #111827;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.library-search:focus,
+.library-select:focus {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12);
+}
+
+.library-select {
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #374151;
+  font-size: 13px;
+  font-weight: 600;
+  outline: none;
+}
+
+.pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 28px;
+}
+
+.pagination-button {
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #374151;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.pagination-button:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+.pagination-button:disabled {
+  opacity: 0.45;
+}
+
+.pagination-info {
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 600;
+}
+
 
 /* Grid */
 
@@ -1894,6 +1968,54 @@ a {
   font-weight: 800;
 }
 
+.preview-meta-overlay {
+  position: absolute;
+
+  z-index: 2;
+
+  bottom: 10px;
+  left: 50%;
+
+  transform: translate(-50%, 6px);
+
+  padding: 6px 12px;
+
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+
+  white-space: nowrap;
+
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+
+  background: rgba(15, 23, 42, 0.8);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22);
+
+  font-size: 11px;
+  font-weight: 700;
+
+  opacity: 0;
+  pointer-events: none;
+
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+}
+
+.preview-box:hover .preview-meta-overlay {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.preview-meta-dot {
+  opacity: 0.6;
+}
+
 .preview-placeholder {
   padding: 20px;
 
@@ -1982,7 +2104,7 @@ a {
   font-weight: 750;
 }
 
-.control-group input:not([type="checkbox"]):not([type="range"]),
+.control-group input:not([type="checkbox"]):not([type="range"]):not([type="color"]),
 .control-group select {
   width: 100%;
   height: 38px;
@@ -2005,7 +2127,7 @@ a {
     box-shadow 0.2s ease;
 }
 
-.control-group input:not([type="checkbox"]):not([type="range"]):focus,
+.control-group input:not([type="checkbox"]):not([type="range"]):not([type="color"]):focus,
 .control-group select:focus {
   border-color: #818cf8;
 
@@ -2067,6 +2189,94 @@ a {
   margin-top: 10px;
 
   accent-color: #6366f1;
+}
+
+.watermark-color-row {
+  margin-top: 10px;
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.watermark-color-label {
+  color: #64748b;
+
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.watermark-color-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.watermark-swatches {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.watermark-swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+
+  border: 1px solid #cbd5e1;
+  border-radius: 50%;
+
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.watermark-swatch:hover {
+  transform: scale(1.1);
+}
+
+.watermark-swatch-active {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #6366f1;
+}
+
+.watermark-picker-label {
+  height: 28px;
+  padding: 0 7px 0 4px;
+
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+
+  border: 1px solid #dbe1ea;
+  border-radius: 7px;
+  background: #ffffff;
+
+  color: #475569;
+  font-size: 10px;
+  font-weight: 700;
+
+  cursor: pointer;
+}
+
+.watermark-color-picker {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+
+  cursor: pointer;
+}
+
+.watermark-color-picker::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.watermark-color-picker::-webkit-color-swatch {
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
 }
 
 .transform-button {

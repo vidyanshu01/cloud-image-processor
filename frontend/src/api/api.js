@@ -23,6 +23,11 @@ api.interceptors.response.use(
     if (error.response?.status === 401) {
       localStorage.removeItem("access_token");
       localStorage.removeItem("user");
+
+      const path = window.location.pathname;
+      if (path !== "/login" && path !== "/register") {
+        window.location.replace("/login");
+      }
     }
 
     return Promise.reject(error);

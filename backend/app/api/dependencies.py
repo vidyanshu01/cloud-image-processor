@@ -89,6 +89,18 @@ def get_current_user(
             detail="User not found",
         )
 
+    token_version = payload.get("tv")
+    if token_version != user.token_version:
+        logger.warning(
+            "JWT token revoked | user_id=%s",
+            user.id,
+        )
+
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+        )
+
     logger.info(
         "Authentication successful | user_id=%s",
         user.id,

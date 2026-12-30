@@ -218,3 +218,33 @@ def test_upload_image_metadata(
     assert data["width"] == 640
     assert data["height"] == 480
     assert data["file_size"] > 0
+
+
+def test_upload_oversized_file_rejected(
+    client: TestClient,
+    auth_token: str,
+    monkeypatch,
+):
+    import app.api.image as image_api_module
+    import app.services.image_validator as validator_module
+
+    monkeypatch.setattr(image_api_module, "MAX_IMAGE_SIZE", 50)
+    monkeypatch.setattr(validator_module, "MAX_IMAGE_SIZE", 50)
+
+    image = create_image("PNG", size=(200, 200))
+
+    response = client.post(
+        "/api/v1/images",
+        headers={
+            "Authorization": f"Bearer {auth_token}",
+        },
+        files={
+            "file": (
+                "large.png",
+                image,
+                "image/png",
+            )
+        },
+    )
+
+    assert response.status_code == 413

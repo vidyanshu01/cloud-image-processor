@@ -1,14 +1,30 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import api from "../api/api";
 import Navbar from "../components/Navbar";
+
+const PAGE_LIMIT = 12;
+const WATERMARK_COLOR_PRESETS = [
+  { label: "White", value: "#ffffff" },
+  { label: "Black", value: "#000000" },
+  { label: "Indigo", value: "#6366f1" },
+  { label: "Red", value: "#ef4444" },
+  { label: "Amber", value: "#f59e0b" },
+];
 
 function Dashboard() {
   const navigate = useNavigate();
 
   const [user, setUser] = useState(null);
   const [images, setImages] = useState([]);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [searchInput, setSearchInput] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [formatFilter, setFormatFilter] = useState("");
+  const [sortOrder, setSortOrder] = useState("newest");
 
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -19,10 +35,12 @@ function Dashboard() {
   const [error, setError] = useState("");
 
   const [imageUrls, setImageUrls] = useState({});
+  const fetchedImageIdsRef = useRef(new Set());
 
   const [editorImage, setEditorImage] = useState(null);
   const [transformedUrl, setTransformedUrl] = useState("");
   const [transformationId, setTransformationId] = useState(null);
+  const [transformedMeta, setTransformedMeta] = useState(null);
 
   const [resizeWidth, setResizeWidth] = useState("");
   const [resizeHeight, setResizeHeight] = useState("");
@@ -40,6 +58,7 @@ function Dashboard() {
   const [sepia, setSepia] = useState(false);
 
   const [watermark, setWatermark] = useState("");
+  const [watermarkColor, setWatermarkColor] = useState("#ffffff");
   const [format, setFormat] = useState("");
   const [quality, setQuality] = useState(85);
 
@@ -47,43 +66,52 @@ function Dashboard() {
   // Load user
   // --------------------------------------------------
 
-  const loadUser = async () => {
-    try {
-      const response = await api.get("/auth/me");
-      setUser(response.data);
-    } catch (err) {
-      console.error("Failed to load user:", err);
+  const loadImages = useCallback(
+    async ({
+      targetPage = page,
+      search = searchQuery,
+      formatValue = formatFilter,
+      sort = sortOrder,
+    } = {}) => {
+      try {
+        const params = {
+          page: targetPage,
+          limit: PAGE_LIMIT,
+          sort,
+        };
 
-      localStorage.removeItem("access_token");
-      localStorage.removeItem("user");
+        if (search.trim()) {
+          params.search = search.trim();
+        }
 
-      navigate("/login");
-    }
-  };
+        if (formatValue) {
+          params.format = formatValue;
+        }
 
-  // --------------------------------------------------
-  // Load images
-  // --------------------------------------------------
+        const response = await api.get("/images", { params });
+        setImages(response.data.items || []);
+        setTotal(response.data.total ?? 0);
+        setTotalPages(response.data.total_pages ?? 0);
+      } catch (err) {
+        console.error("Failed to load images:", err);
 
-  const loadImages = async () => {
-    try {
-      const response = await api.get("/images");
-      setImages(response.data.items || []);
-    } catch (err) {
-      console.error("Failed to load images:", err);
-
-      setError(
-        err.response?.data?.detail ||
-          "Failed to load images."
-      );
-    }
-  };
+        setError(
+          err.response?.data?.detail ||
+            "Failed to load images."
+        );
+      }
+    },
+    [page, searchQuery, formatFilter, sortOrder]
+  );
 
   // --------------------------------------------------
   // Load image preview
   // --------------------------------------------------
 
-  const loadImagePreview = async (imageId) => {
+  const loadImagePreview = useCallback(async (imageId) => {
+    if (fetchedImageIdsRef.current.has(imageId)) return;
+    fetchedImageIdsRef.current.add(imageId);
+
     try {
       const response = await api.get(
         `/images/${imageId}/file`
@@ -94,29 +122,103 @@ function Dashboard() {
         [imageId]: response.data.url,
       }));
     } catch (err) {
+      fetchedImageIdsRef.current.delete(imageId);
       console.error(
         `Failed to load image ${imageId}:`,
         err
       );
     }
-  };
+  }, []);
 
   // --------------------------------------------------
-  // Initial load
+  // Initial load & query sync
   // --------------------------------------------------
 
   useEffect(() => {
-    const initializeDashboard = async () => {
-      setLoading(true);
+    let cancelled = false;
 
-      await loadUser();
-      await loadImages();
+    async function initUser() {
+      try {
+        const response = await api.get("/auth/me");
+        if (!cancelled) {
+          setUser(response.data);
+          localStorage.setItem("user", JSON.stringify(response.data));
+        }
+      } catch (err) {
+        console.error("Failed to load user:", err);
 
-      setLoading(false);
+        localStorage.removeItem("access_token");
+        localStorage.removeItem("user");
+
+        if (!cancelled) {
+          navigate("/login");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    initUser();
+
+    return () => {
+      cancelled = true;
     };
+  }, [navigate]);
 
-    initializeDashboard();
-  }, []);
+  useEffect(() => {
+    let cancelled = false;
+
+    async function syncImages() {
+      try {
+        const params = {
+          page,
+          limit: PAGE_LIMIT,
+          sort: sortOrder,
+        };
+
+        if (searchQuery.trim()) {
+          params.search = searchQuery.trim();
+        }
+
+        if (formatFilter) {
+          params.format = formatFilter;
+        }
+
+        const response = await api.get("/images", { params });
+        if (!cancelled) {
+          setImages(response.data.items || []);
+          setTotal(response.data.total ?? 0);
+          setTotalPages(response.data.total_pages ?? 0);
+        }
+      } catch (err) {
+        console.error("Failed to load images:", err);
+
+        if (!cancelled) {
+          setError(
+            err.response?.data?.detail ||
+              "Failed to load images."
+          );
+        }
+      }
+    }
+
+    syncImages();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [page, searchQuery, formatFilter, sortOrder]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setPage(1);
+      setSearchQuery(searchInput);
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   // --------------------------------------------------
   // Load previews
@@ -128,7 +230,7 @@ function Dashboard() {
     images.forEach((image) => {
       loadImagePreview(image.id);
     });
-  }, [images]);
+  }, [images, loadImagePreview]);
 
   // --------------------------------------------------
   // Upload
@@ -155,7 +257,11 @@ function Dashboard() {
 
       setMessage("Image uploaded successfully.");
 
-      await loadImages();
+      if (page !== 1) {
+        setPage(1);
+      } else {
+        await loadImages({ targetPage: 1 });
+      }
     } catch (err) {
       console.error("Upload failed:", err);
 
@@ -193,6 +299,8 @@ function Dashboard() {
         )
       );
 
+      fetchedImageIdsRef.current.delete(imageId);
+
       setImageUrls((previous) => {
         const updated = { ...previous };
         delete updated[imageId];
@@ -204,6 +312,12 @@ function Dashboard() {
       }
 
       setMessage("Image deleted successfully.");
+
+      if (images.length === 1 && page > 1) {
+        setPage((prev) => prev - 1);
+      } else {
+        await loadImages();
+      }
     } catch (err) {
       console.error("Delete failed:", err);
 
@@ -225,6 +339,7 @@ function Dashboard() {
 
     setTransformedUrl("");
     setTransformationId(null);
+    setTransformedMeta(null);
 
     setResizeWidth("");
     setResizeHeight("");
@@ -242,6 +357,7 @@ function Dashboard() {
     setSepia(false);
 
     setWatermark("");
+    setWatermarkColor("#ffffff");
     setFormat("");
     setQuality(85);
 
@@ -266,6 +382,7 @@ function Dashboard() {
     setEditorImage(null);
     setTransformedUrl("");
     setTransformationId(null);
+    setTransformedMeta(null);
     setTransforming(false);
   };
 
@@ -281,6 +398,7 @@ function Dashboard() {
     setError("");
     setTransformedUrl("");
     setTransformationId(null);
+    setTransformedMeta(null);
 
     try {
       const transformation = {};
@@ -323,6 +441,8 @@ function Dashboard() {
       if (watermark.trim()) {
         transformation.watermark =
           watermark.trim();
+        transformation.watermark_color =
+          watermarkColor;
       }
 
       if (format) {
@@ -340,6 +460,7 @@ function Dashboard() {
         response.data.id;
 
       setTransformationId(newTransformationId);
+      setTransformedMeta(response.data);
 
       const fileResponse = await api.get(
         `/images/transformations/${newTransformationId}/file`
@@ -409,44 +530,17 @@ function Dashboard() {
   // Download original
   // --------------------------------------------------
 
-  const handlePreviewOriginal = async (imageId) => {
-    try {
-      const response = await api.get(`/images/${imageId}/file`);
-  
-      const url = response.data.url;
-  
-      if (!url) {
-        throw new Error("Preview URL not returned");
-      }
-  
-      window.open(url, "_blank", "noopener,noreferrer");
-    } catch (error) {
-      setError(
-        error.response?.data?.detail ||
-          "Failed to open image preview."
-      );
-    }
-  };
-  
-  
   const handleDownloadOriginal = async (imageId) => {
     try {
       const response = await api.get(`/images/${imageId}/download`);
-  
+
       const url = response.data.url;
-  
+
       if (!url) {
         throw new Error("Download URL not returned");
       }
-  
-      const link = document.createElement("a");
-  
-      link.href = url;
-      link.download = response.data.filename || "image";
-  
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+
+      window.location.assign(url);
     } catch (error) {
       setError(
         error.response?.data?.detail ||
@@ -462,7 +556,7 @@ function Dashboard() {
   if (loading) {
     return (
       <>
-        <Navbar />
+        <Navbar user={user} />
 
         <main className="dashboard-container">
           <div className="loading-screen">
@@ -479,7 +573,7 @@ function Dashboard() {
 
   return (
     <>
-      <Navbar />
+      <Navbar user={user} />
 
       <main className="dashboard-container">
 
@@ -536,11 +630,11 @@ function Dashboard() {
 
             <div>
               <strong>
-                {images.length}
+                {total}
               </strong>
 
               <span>
-                {images.length === 1
+                {total === 1
                   ? "Image stored"
                   : "Images stored"}
               </span>
@@ -649,14 +743,56 @@ function Dashboard() {
             </div>
 
             <div className="image-count">
-              {images.length}
+              {total}
               <span>
-                {images.length === 1
+                {total === 1
                   ? " image"
                   : " images"}
               </span>
             </div>
 
+          </div>
+
+          <div className="library-toolbar">
+            <input
+              type="search"
+              className="library-search"
+              placeholder="Search by filename..."
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              aria-label="Search images by filename"
+            />
+
+            <select
+              className="library-select"
+              value={formatFilter}
+              onChange={(event) => {
+                setPage(1);
+                setFormatFilter(event.target.value);
+              }}
+              aria-label="Filter by format"
+            >
+              <option value="">All formats</option>
+              <option value="JPEG">JPEG</option>
+              <option value="PNG">PNG</option>
+              <option value="WEBP">WEBP</option>
+              <option value="GIF">GIF</option>
+            </select>
+
+            <select
+              className="library-select"
+              value={sortOrder}
+              onChange={(event) => {
+                setPage(1);
+                setSortOrder(event.target.value);
+              }}
+              aria-label="Sort images"
+            >
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="largest">Largest first</option>
+              <option value="smallest">Smallest first</option>
+            </select>
           </div>
 
           {images.length === 0 ? (
@@ -909,6 +1045,34 @@ function Dashboard() {
             </div>
           )}
 
+          {totalPages > 1 && (
+            <div className="pagination-bar">
+              <button
+                type="button"
+                className="pagination-button"
+                onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                disabled={page <= 1}
+              >
+                ← Previous
+              </button>
+
+              <span className="pagination-info">
+                Page {page} of {totalPages}
+              </span>
+
+              <button
+                type="button"
+                className="pagination-button"
+                onClick={() =>
+                  setPage((prev) => Math.min(totalPages, prev + 1))
+                }
+                disabled={page >= totalPages}
+              >
+                Next →
+              </button>
+            </div>
+          )}
+
         </section>
 
         {/* Editor */}
@@ -1009,10 +1173,28 @@ function Dashboard() {
                     </span>
 
                     {transformedUrl ? (
-                      <img
-                        src={transformedUrl}
-                        alt="Transformed"
-                      />
+                      <>
+                        <img
+                          src={transformedUrl}
+                          alt="Transformed"
+                        />
+
+                        {transformedMeta && (
+                          <div className="preview-meta-overlay">
+                            <span>
+                              {transformedMeta.width} ×{" "}
+                              {transformedMeta.height}
+                            </span>
+                            <span className="preview-meta-dot">•</span>
+                            <span>
+                              {(
+                                transformedMeta.file_size / 1024
+                              ).toFixed(1)}{" "}
+                              KB
+                            </span>
+                          </div>
+                        )}
+                      </>
                     ) : (
                       <div className="preview-placeholder">
                         <span>+</span>
@@ -1236,6 +1418,45 @@ function Dashboard() {
                       )
                     }
                   />
+
+                  <div className="watermark-color-row">
+                    <span className="watermark-color-label">
+                      Color
+                    </span>
+
+                    <div className="watermark-color-controls">
+                      <div className="watermark-swatches">
+                        {WATERMARK_COLOR_PRESETS.map((preset) => (
+                          <button
+                            key={preset.value}
+                            type="button"
+                            className={`watermark-swatch ${
+                              watermarkColor.toLowerCase() === preset.value
+                                ? "watermark-swatch-active"
+                                : ""
+                            }`}
+                            style={{ backgroundColor: preset.value }}
+                            onClick={() => setWatermarkColor(preset.value)}
+                            title={preset.label}
+                            aria-label={`Select ${preset.label} watermark color`}
+                          />
+                        ))}
+                      </div>
+
+                      <label className="watermark-picker-label">
+                        <input
+                          type="color"
+                          className="watermark-color-picker"
+                          value={watermarkColor}
+                          onChange={(event) =>
+                            setWatermarkColor(event.target.value)
+                          }
+                          aria-label="Choose custom watermark color"
+                        />
+                        <span>{watermarkColor.toUpperCase()}</span>
+                      </label>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="control-group">

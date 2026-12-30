@@ -12,6 +12,7 @@ from fastapi import (
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
+from app.core.constants import MAX_IMAGE_SIZE
 from app.core.database import get_db
 from app.core.logging import logger
 
@@ -81,40 +82,31 @@ async def upload_image(
         original_filename = file.filename or "image"
 
         # --------------------------------------------
-        # Validate file size
+        # Validate declared file size (if provided)
         # --------------------------------------------
 
-        if file.size is None:
-            logger.warning(
-                "Upload rejected | file size unavailable | "
-                "user_id=%s",
-                current_user.id,
-            )
+        if file.size is not None:
+            try:
+                validate_file_size(file.size)
 
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Could not determine file size.",
-            )
+            except ValueError as exc:
+                logger.warning(
+                    "Upload rejected | file too large | "
+                    "user_id=%s | size=%s",
+                    current_user.id,
+                    file.size,
+                )
 
-        try:
-            validate_file_size(file.size)
-
-        except ValueError as exc:
-            logger.warning(
-                "Upload rejected | file too large | "
-                "user_id=%s | size=%s",
-                current_user.id,
-                file.size,
-            )
-
-            raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail=str(exc),
-            ) from exc
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail=str(exc),
+                ) from exc
 
         # --------------------------------------------
-        # Save upload temporarily
+        # Save upload temporarily & enforce byte limit
         # --------------------------------------------
+
+        actual_size = 0
 
         with NamedTemporaryFile(
             suffix=".upload",
@@ -124,13 +116,28 @@ async def upload_image(
             temp_path = temp_file.name
 
             while chunk := await file.read(1024 * 1024):
+                actual_size += len(chunk)
+                if actual_size > MAX_IMAGE_SIZE:
+                    logger.warning(
+                        "Upload rejected | streamed file too large | "
+                        "user_id=%s | size=%s",
+                        current_user.id,
+                        actual_size,
+                    )
+
+                    raise HTTPException(
+                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                        detail=f"Image size must not exceed {MAX_IMAGE_SIZE // (1024 * 1024)}MB.",
+                    )
+
                 temp_file.write(chunk)
 
         logger.info(
             "Temporary upload file created | "
-            "user_id=%s | path=%s",
+            "user_id=%s | path=%s | size=%s",
             current_user.id,
             temp_path,
+            actual_size,
         )
 
         # --------------------------------------------
@@ -143,7 +150,7 @@ async def upload_image(
             file_path=temp_path,
             original_filename=original_filename,
             content_type=file.content_type,
-            file_size=file.size,
+            file_size=actual_size,
         )
 
         logger.info(

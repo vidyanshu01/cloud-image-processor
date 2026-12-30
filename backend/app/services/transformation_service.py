@@ -3,12 +3,17 @@ import time
 
 from PIL import Image as PILImage
 from PIL import ImageDraw, ImageFont, ImageOps
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.logging import logger
 from app.models.image import Image
 from app.models.transformation import ImageTransformation
 from app.schemas.transformation import TransformationRequest
+from app.services.image_validator import (
+    validate_dimensions,
+    validate_pixels,
+)
 from app.storage import storage
 from app.utils.hash_utils import create_transformation_hash
 
@@ -160,20 +165,23 @@ def process_transformation(
             "Unsupported output format."
         )
 
+    save_format = (
+        "JPEG" if output_format == "JPG" else output_format
+    )
     extension = format_config["extension"]
     mime_type = format_config["mime_type"]
 
     logger.info(
         "Output format determined | "
         "format=%s | extension=%s",
-        output_format,
+        save_format,
         extension,
     )
 
     try:
         transformed_image = service.prepare_for_format(
             transformed_image,
-            output_format,
+            save_format,
         )
 
     except Exception as exc:
@@ -181,7 +189,7 @@ def process_transformation(
             "Failed to prepare image for output | "
             "image_id=%s | format=%s",
             image_record.id,
-            output_format,
+            save_format,
         )
 
         transformed_image.close()
@@ -192,6 +200,19 @@ def process_transformation(
 
     transformed_width = transformed_image.width
     transformed_height = transformed_image.height
+
+    try:
+        validate_dimensions(
+            transformed_width,
+            transformed_height,
+        )
+        validate_pixels(
+            transformed_width,
+            transformed_height,
+        )
+    except ValueError:
+        transformed_image.close()
+        raise
 
     logger.info(
         "Transformed dimensions determined | "
@@ -205,16 +226,19 @@ def process_transformation(
 
     save_kwargs = {}
 
-    if transformations.quality is not None:
+    if (
+        transformations.quality is not None
+        and save_format in {"JPEG", "WEBP"}
+    ):
         save_kwargs["quality"] = transformations.quality
 
-    if output_format == "JPEG":
+    if save_format == "JPEG":
         save_kwargs["optimize"] = True
 
     try:
         transformed_image.save(
             output_buffer,
-            format=output_format,
+            format=save_format,
             **save_kwargs,
         )
 
@@ -280,7 +304,7 @@ def process_transformation(
         user_id=user_id,
         transformation_hash=transformation_hash,
         storage_key=storage_key,
-        format=output_format,
+        format=save_format,
         mime_type=mime_type,
         width=transformed_width,
         height=transformed_height,
@@ -291,6 +315,40 @@ def process_transformation(
         db.add(transformation)
         db.commit()
         db.refresh(transformation)
+
+    except IntegrityError:
+        db.rollback()
+
+        try:
+            storage.delete(storage_key)
+        except Exception:
+            logger.exception(
+                "Failed to cleanup duplicate S3 transformation | key=%s",
+                storage_key,
+            )
+
+        existing = (
+            db.query(ImageTransformation)
+            .filter(
+                ImageTransformation.image_id == image_record.id,
+                ImageTransformation.user_id == user_id,
+                ImageTransformation.transformation_hash
+                == transformation_hash,
+            )
+            .first()
+        )
+        if existing:
+            logger.info(
+                "Concurrent transformation resolved from cache | "
+                "image_id=%s | transformation_id=%s",
+                image_record.id,
+                existing.id,
+            )
+            return existing, True
+
+        raise ValueError(
+            "Unable to save transformation metadata."
+        )
 
     except Exception as exc:
         db.rollback()
@@ -429,6 +487,12 @@ class ImageTransformationService:
 
         logger.info("Applying grayscale filter")
 
+        if image.mode == "RGBA":
+            alpha = image.getchannel("A")
+            gray = ImageOps.grayscale(image).convert("RGBA")
+            gray.putalpha(alpha)
+            return gray
+
         return ImageOps.grayscale(
             image
         ).convert("RGB")
@@ -440,29 +504,69 @@ class ImageTransformationService:
 
         logger.info("Applying sepia filter")
 
-        image = image.convert("RGB")
+        alpha = image.getchannel("A") if image.mode == "RGBA" else None
+        rgb_image = image.convert("RGB")
 
-        grayscale = ImageOps.grayscale(image)
+        grayscale = ImageOps.grayscale(rgb_image)
 
-        return ImageOps.colorize(
+        sepia_img = ImageOps.colorize(
             grayscale,
             black=(50, 30, 20),
             white=(255, 240, 210),
+        )
+        if alpha is not None:
+            sepia_rgba = sepia_img.convert("RGBA")
+            sepia_rgba.putalpha(alpha)
+            return sepia_rgba
+
+        return sepia_img
+
+    def _load_watermark_font(
+        self,
+        font_size: int,
+    ) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+        for font_name in (
+            "arial.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "DejaVuSans.ttf",
+        ):
+            try:
+                return ImageFont.truetype(font_name, font_size)
+            except OSError:
+                continue
+
+        return ImageFont.load_default(size=font_size)
+
+    def _parse_watermark_color(
+        self,
+        color: str | None,
+    ) -> tuple[int, int, int, int]:
+        if not color:
+            return (255, 255, 255, 180)
+
+        hex_color = color.lstrip("#")
+        return (
+            int(hex_color[0:2], 16),
+            int(hex_color[2:4], 16),
+            int(hex_color[4:6], 16),
+            180,
         )
 
     def watermark(
         self,
         image: PILImage.Image,
         text: str,
+        color: str | None = None,
     ) -> PILImage.Image:
 
         logger.info("Applying watermark")
 
-        image = image.convert("RGBA")
+        had_alpha = image.mode == "RGBA"
+        rgba_image = image.convert("RGBA")
 
         overlay = PILImage.new(
             "RGBA",
-            image.size,
+            rgba_image.size,
             (255, 255, 255, 0),
         )
 
@@ -470,35 +574,30 @@ class ImageTransformationService:
 
         font_size = max(
             20,
-            image.width // 30,
+            rgba_image.width // 30,
         )
 
-        try:
-            font = ImageFont.truetype(
-                "arial.ttf",
-                font_size,
-            )
-
-        except OSError:
-            font = ImageFont.load_default()
+        font = self._load_watermark_font(font_size)
+        fill_color = self._parse_watermark_color(color)
 
         margin = 20
 
         draw.text(
             (
-                image.width - margin,
-                image.height - margin,
+                rgba_image.width - margin,
+                rgba_image.height - margin,
             ),
             text=text,
             font=font,
-            fill=(255, 255, 255, 180),
+            fill=fill_color,
             anchor="rs",
         )
 
-        return PILImage.alpha_composite(
-            image,
+        composited = PILImage.alpha_composite(
+            rgba_image,
             overlay,
         )
+        return composited if had_alpha else composited.convert("RGB")
 
     def prepare_for_format(
         self,
@@ -512,7 +611,20 @@ class ImageTransformationService:
                 "LA",
                 "P",
             }:
-                image = image.convert("RGB")
+                rgba = image.convert("RGBA")
+                background = PILImage.new(
+                    "RGB",
+                    rgba.size,
+                    (255, 255, 255),
+                )
+                background.paste(
+                    rgba,
+                    mask=rgba.getchannel("A"),
+                )
+                return background
+
+            if image.mode != "RGB":
+                return image.convert("RGB")
 
         return image
 
@@ -526,7 +638,15 @@ class ImageTransformationService:
             "Applying requested transformations"
         )
 
-        image = image.convert("RGB")
+        has_transparency = (
+            "A" in image.mode
+            or "transparency" in image.info
+        )
+        target_mode = "RGBA" if has_transparency else "RGB"
+        if image.mode != target_mode:
+            image = image.convert(target_mode)
+        else:
+            image = image.copy()
 
         if transformation.resize:
             image = self.resize(
@@ -560,6 +680,7 @@ class ImageTransformationService:
             image = self.watermark(
                 image,
                 transformation.watermark,
+                transformation.watermark_color,
             )
 
         if transformation.filter:

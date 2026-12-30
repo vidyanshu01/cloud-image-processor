@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime
+from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 
 
@@ -15,7 +15,7 @@ LOG_DIR.mkdir(
     exist_ok=True,
 )
 
-LOG_FILE = LOG_DIR / f"app_{datetime.now():%Y-%m-%d}.log"
+LOG_FILE = LOG_DIR / "app.log"
 
 
 # ---------------------------------------------------------------------------
@@ -33,8 +33,10 @@ logging.basicConfig(
     ),
     datefmt="%Y-%m-%d %H:%M:%S",
     handlers=[
-        logging.FileHandler(
+        TimedRotatingFileHandler(
             LOG_FILE,
+            when="midnight",
+            backupCount=14,
             encoding="utf-8",
         ),
         logging.StreamHandler(),

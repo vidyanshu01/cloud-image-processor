@@ -5,6 +5,7 @@ from sqlalchemy import (
     Integer,
     DateTime,
     ForeignKey,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import (
     Mapped,
@@ -22,6 +23,14 @@ logger.info("Image transformation model loaded")
 class ImageTransformation(Base):
 
     __tablename__ = "image_transformations"
+    __table_args__ = (
+        UniqueConstraint(
+            "image_id",
+            "user_id",
+            "transformation_hash",
+            name="uq_image_transformations_cache_key",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(
         primary_key=True,
@@ -85,7 +94,7 @@ class ImageTransformation(Base):
     )
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime,
+        DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
     )
 

@@ -221,3 +221,81 @@ def test_invalid_jwt(client: TestClient):
     data = response.json()
 
     assert "detail" in data
+
+
+def test_change_password_and_token_revocation(client: TestClient):
+    client.post(
+        "/api/v1/auth/register",
+        json={
+            "username": "pw_change_user",
+            "email": "pw_change@example.com",
+            "password": "OldPassword123",
+        },
+    )
+
+    login_response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "username": "pw_change_user",
+            "password": "OldPassword123",
+        },
+    )
+    assert login_response.status_code == 200
+    old_token = login_response.json()["access_token"]
+
+    # Wrong current password
+    wrong_pw = client.post(
+        "/api/v1/auth/change-password",
+        headers={"Authorization": f"Bearer {old_token}"},
+        json={
+            "current_password": "WrongPassword123",
+            "new_password": "NewPassword123",
+        },
+    )
+    assert wrong_pw.status_code == 400
+
+    # Short new password rejected by schema validation
+    short_pw = client.post(
+        "/api/v1/auth/change-password",
+        headers={"Authorization": f"Bearer {old_token}"},
+        json={
+            "current_password": "OldPassword123",
+            "new_password": "short",
+        },
+    )
+    assert short_pw.status_code == 422
+
+    # Valid password change
+    change_response = client.post(
+        "/api/v1/auth/change-password",
+        headers={"Authorization": f"Bearer {old_token}"},
+        json={
+            "current_password": "OldPassword123",
+            "new_password": "NewPassword123",
+        },
+    )
+    assert change_response.status_code == 200
+
+    # Previous JWT should now be revoked
+    me_old = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {old_token}"},
+    )
+    assert me_old.status_code == 401
+
+    # Re-login with new password succeeds
+    new_login = client.post(
+        "/api/v1/auth/login",
+        json={
+            "username": "pw_change_user",
+            "password": "NewPassword123",
+        },
+    )
+    assert new_login.status_code == 200
+    new_token = new_login.json()["access_token"]
+
+    me_new = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {new_token}"},
+    )
+    assert me_new.status_code == 200

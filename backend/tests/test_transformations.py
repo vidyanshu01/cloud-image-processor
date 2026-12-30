@@ -612,3 +612,132 @@ def test_second_user_cannot_transform_first_users_image(
     )
 
     assert response.status_code == 404
+
+
+def test_jpg_format_normalizes_to_jpeg(client, auth_token):
+    image = upload_test_image(client, auth_token)
+
+    response = transform_image(
+        client,
+        auth_token,
+        image["id"],
+        {
+            "format": "JPG",
+            "watermark": "CloudImage",
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    data = response.json()
+    assert data["format"] == "JPEG"
+    assert data["mime_type"] == "image/jpeg"
+
+
+def test_png_preserves_alpha_through_transform(client, auth_token, fake_storage):
+    rgba_image = PILImage.new("RGBA", (120, 120), (255, 0, 0, 128))
+    buffer = io.BytesIO()
+    rgba_image.save(buffer, format="PNG")
+    buffer.seek(0)
+
+    upload_resp = client.post(
+        "/api/v1/images",
+        headers={"Authorization": f"Bearer {auth_token}"},
+        files={"file": ("alpha.png", buffer, "image/png")},
+    )
+    assert upload_resp.status_code == 201, upload_resp.text
+    image_id = upload_resp.json()["id"]
+
+    transform_resp = transform_image(
+        client,
+        auth_token,
+        image_id,
+        {
+            "resize": {"width": 60, "height": 60},
+            "filter": {"grayscale": True},
+            "watermark": "Alpha",
+            "format": "PNG",
+        },
+    )
+    assert transform_resp.status_code == 201, transform_resp.text
+    data = transform_resp.json()
+    assert data["format"] == "PNG"
+    stored_bytes = fake_storage.download(data["storage_key"])
+    assert stored_bytes is not None
+    with PILImage.open(io.BytesIO(stored_bytes)) as result_img:
+        assert result_img.mode == "RGBA"
+
+
+def test_watermark_too_long_rejected(client, auth_token):
+    image = upload_test_image(client, auth_token)
+
+    response = transform_image(
+        client,
+        auth_token,
+        image["id"],
+        {"watermark": "x" * 101},
+    )
+
+    assert response.status_code == 422
+
+
+def test_watermark_custom_color(client, auth_token, fake_storage):
+    black_image = PILImage.new("RGB", (300, 200), (0, 0, 0))
+    buffer = io.BytesIO()
+    black_image.save(buffer, format="PNG")
+    buffer.seek(0)
+
+    upload_resp = client.post(
+        "/api/v1/images",
+        headers={"Authorization": f"Bearer {auth_token}"},
+        files={"file": ("black.png", buffer, "image/png")},
+    )
+    assert upload_resp.status_code == 201
+    image_id = upload_resp.json()["id"]
+
+    red_resp = transform_image(
+        client,
+        auth_token,
+        image_id,
+        {
+            "watermark": "CLOUDIMAGE",
+            "watermark_color": "#ff0000",
+        },
+    )
+    assert red_resp.status_code == 201, red_resp.text
+    red_data = red_resp.json()
+
+    stored_bytes = fake_storage.download(red_data["storage_key"])
+    assert stored_bytes is not None
+    with PILImage.open(io.BytesIO(stored_bytes)) as result_img:
+        extrema = result_img.getextrema()
+        assert extrema[0][1] > 0
+        assert extrema[1][1] == 0
+        assert extrema[2][1] == 0
+
+    blue_resp = transform_image(
+        client,
+        auth_token,
+        image_id,
+        {
+            "watermark": "CLOUDIMAGE",
+            "watermark_color": "#0000ff",
+        },
+    )
+    assert blue_resp.status_code == 201
+    assert blue_resp.json()["id"] != red_data["id"]
+
+
+def test_invalid_watermark_color_rejected(client, auth_token):
+    image = upload_test_image(client, auth_token)
+
+    response = transform_image(
+        client,
+        auth_token,
+        image["id"],
+        {
+            "watermark": "Test",
+            "watermark_color": "red",
+        },
+    )
+
+    assert response.status_code == 422

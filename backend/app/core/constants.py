@@ -1,7 +1,8 @@
+from app.core.config import settings
 from app.core.logging import logger
 
 
-MAX_IMAGE_SIZE = 10 * 1024 * 1024
+MAX_IMAGE_SIZE = settings.MAX_FILE_SIZE_MB * 1024 * 1024
 
 MAX_IMAGE_WIDTH = 10_000
 

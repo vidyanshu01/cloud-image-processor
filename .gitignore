@@ -48,6 +48,7 @@ desktop.ini
 # ==========================================
 *.log
 app/logs/
+backend/app/logs/
 logs/
 
 # ==========================================
@@ -91,6 +92,8 @@ uploads/
 temp/
 tmp/
 *.upload
+database_backup/
+migration/
 
 # ==========================================
 # Temporary & Backup Files
