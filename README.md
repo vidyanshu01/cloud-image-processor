@@ -8,11 +8,11 @@ CloudImage allows authenticated users to upload images, securely store them in p
 
 | Resource | Link |
 |---|---|
-| **Live Application** | https://cloud-image-processor-nine.vercel.app |
-| Backend API | https://cloudimage-api-latest.onrender.com |
-| Swagger Documentation | https://cloudimage-api-latest.onrender.com/docs |
-| API Health | https://cloudimage-api-latest.onrender.com/api/v1/health |
-| Database Health | https://cloudimage-api-latest.onrender.com/api/v1/health/db |
+| **Live Application** | https://cloud-image-processor-teal.vercel.app |
+| Backend API | https://cloud-image-processor.onrender.com |
+| Swagger Documentation | https://cloud-image-processor.onrender.com/docs |
+| API Health | https://cloud-image-processor.onrender.com/api/v1/health |
+| Database Health | https://cloud-image-processor.onrender.com/api/v1/health/db |
 | GitHub Repository | https://github.com/vidyanshu01/cloud-image-processor |
 
 > **Note:** The backend runs on Render and may take some time to respond after inactivity.
@@ -509,7 +509,7 @@ Base URL:
 |---|---|---|
 | GET | `/images/transformations/{transformation_id}/file` | Generate transformed image URL |
 
-For complete request and response schemas, visit the live [Swagger documentation](https://cloudimage-api-latest.onrender.com/docs).
+For complete request and response schemas, visit the live [Swagger documentation](https://cloud-image-processor.onrender.com/docs).
 
 ---
 
