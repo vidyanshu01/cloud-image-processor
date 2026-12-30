@@ -997,8 +997,7 @@ a {
   font-size: 13px;
 }
 
-.alert-icon,
-.alert > span {
+.alert-icon {
   width: 20px;
   height: 20px;
 
@@ -1020,8 +1019,7 @@ a {
   background: #f0fdf4;
 }
 
-.alert-success .alert-icon,
-.alert-success > span {
+.alert-success .alert-icon {
   color: #ffffff;
   background: #22c55e;
 }
@@ -1032,8 +1030,7 @@ a {
   background: #fef2f2;
 }
 
-.alert-error .alert-icon,
-.alert-error > span {
+.alert-error .alert-icon {
   color: #ffffff;
   background: #ef4444;
 }
@@ -1743,6 +1740,7 @@ a {
   overflow: hidden;
 
   margin-top: 30px;
+  scroll-margin-top: 88px;
 
   border: 1px solid #e2e8f0;
   border-radius: 20px;

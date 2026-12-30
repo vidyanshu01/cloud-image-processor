@@ -298,6 +298,7 @@ function Dashboard() {
           (image) => image.id !== imageId
         )
       );
+      setTotal((previous) => Math.max(0, previous - 1));
 
       fetchedImageIdsRef.current.delete(imageId);
 
